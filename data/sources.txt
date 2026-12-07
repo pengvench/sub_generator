@@ -163,3 +163,26 @@ https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_co
 https://vless.svinakraft.workers.dev/Top500.txt
 https://vless.svinakraft.workers.dev/fastest.txt
 https://tuftytech.github.io/ShellShift/sub_all.txt
+
+# === MIXED ===
+# Additional public subscriptions
+https://mirror.gidroksi.fun/msub/ModulVPN
+https://raw.githubusercontent.com/splatedk-web/vless-splate-configs-country/refs/heads/main/subscriptions/whitelist.txt
+https://raw.githubusercontent.com/splatedk-web/vless-splate-configs-country/refs/heads/main/subscriptions/vless.txt
+https://raw.githubusercontent.com/splatedk-web/vless-splate-configs-country/refs/heads/main/subscriptions/ru.txt
+https://cdn.jsdelivr.net/gh/indelingDanil/MyAppVPN-subs@output/vless.txt
+https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/black
+https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/white
+https://codeberg.org/telegram-alt_vpn_obxod/obxod_white-black_list/raw/branch/main/subs.txt
+https://raw.githubusercontent.com/h84509253-netizen/vpnparser/main/all_base64.txt
+https://raw.githubusercontent.com/andrewvpnfree/dsnowa/refs/heads/main/extracted_keys.txt
+https://freetg-sub-main.layero.app/subs/wl.txt
+https://github.com/Remiuc0ff/vpn-hiddifycode/raw/refs/heads/main/allhiddifyvpn
+https://github.com/Remiuc0ff/vpn-hiddifycode/raw/refs/heads/main/sigridforum
+https://raw.githubusercontent.com/novavpnfree/Nova-vpn/refs/heads/main/Real%20nova%20vpn
+https://mix.aeryxvpn.workers.dev
+https://raw.githubusercontent.com/Korol5028/sub-aggregator/main/output/xray.json
+https://bit.ly/SubMain
+https://bit.ly/SubscribeMirror#PieProject
+https://whitelist-free-zloy201107.apruxdomain.online/CHS.txt
+https://whitelist-free-zloy201107.apruxdomain.online/BS.txt

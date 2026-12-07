@@ -169,6 +169,9 @@ jobs:
           echo "=== data/tg_subs.txt ==="
           cat data/tg_subs.txt 2>/dev/null || echo "(not generated — see logs above)"
 
+      - name: Collect ModulVPN and Warpbs
+        run: python scripts/fetch_extra_tg_sources.py data/tg_subs.txt "$RUNNER_TEMP/tg-sources.txt"
+
       - name: Refresh subs (fetch + server-dedup + ping endpoints + split)
         # Порядок: collect -> ДЕДУП ПО СЕРВЕРУ (до пинга!) -> SNI-сорт ->
         # ping по уникальным host:port (IP пишутся в ping_host_ips.json) ->
@@ -192,7 +195,7 @@ jobs:
           ulimit -n 4096 2>/dev/null || true
           python scripts/refresh_subs.py \
             --sources-file data/sources.txt \
-            --extra-sources-file data/tg_subs.txt \
+            --extra-sources-file "$RUNNER_TEMP/tg-sources.txt" \
             --output data/preload.txt \
             --report data/preload_report.json \
             ${{ (github.event_name != 'workflow_dispatch' || inputs.with_ping != false) && '--with-ping' || '' }} \

@@ -68,3 +68,33 @@ target/
 # Binaries: ядра ПК скачиваются/обновляются отдельно (см. bin/CORE_VERSIONS.txt)
 # bin/ в репозитории хранится (готовые ядра), раскомментируйте чтобы исключить:
 # bin/*.exe
+
+# Home-network results contain subscription credentials; local only
+data/home_runs/
+data/home-test.lock
+bin/home-curl.exe
+
+data/home_background_logs/
+data/home-background-status.json
+data/home-background.stop
+data/home-geo-cache.json
+
+data/gitverse-publisher.git/
+data/gitverse-publish-queue/
+data/gitverse-publish-state.json
+data/gitverse-publish.lock
+data/gitverse_publish_logs/
+
+# Local subscriptions and home-check files
+/data/home-extra-sources.txt
+/data/home-exit-geo-cache.json
+/data/saved_subs/*
+!/data/saved_subs/README.txt
+/scripts/home_network_test.py.before-extra-sources
+
+# Local GitHub publisher
+/data/github-publisher.git/
+/data/github-publish-queue/
+/data/github-publish-state.json
+/data/github-publish.lock
+/data/github_publish_logs/

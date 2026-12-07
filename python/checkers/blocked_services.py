@@ -145,10 +145,13 @@ def _run_services_check(
     timeout: float,
     *,
     required_extra: tuple[str, ...] = (),
+    excluded_services: tuple[str, ...] = (),
 ) -> BlockedServicesResult:
     """Проверить все сервисы через поднятый SOCKS5 узла."""
     probes: dict[str, ServiceProbe] = {}
     for name, spec in SERVICES.items():
+        if name in excluded_services:
+            continue
         probe = ServiceProbe(
             name=name,
             required=bool(spec.get("required", False)) or name in required_extra,

@@ -1,0 +1,79 @@
+[
+  {
+    "time_utc": "2026-12-09T18:44:43.162487+00:00",
+    "node_id": "manual-test",
+    "exit_ip": "",
+    "services": {
+      "elevenlabs_web": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://elevenlabs.io/app/sign-in",
+        "redirects": []
+      },
+      "elevenlabs_api": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://api.elevenlabs.io/v1/models",
+        "redirects": []
+      },
+      "gemini": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://gemini.google.com/app",
+        "redirects": []
+      },
+      "ai_studio": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://aistudio.google.com/",
+        "redirects": []
+      },
+      "chatgpt": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://chatgpt.com/",
+        "redirects": []
+      },
+      "claude": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://claude.ai/login",
+        "redirects": []
+      },
+      "grok": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://grok.com/",
+        "redirects": []
+      },
+      "perplexity": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://www.perplexity.ai/",
+        "redirects": []
+      },
+      "youtube": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://www.youtube.com/",
+        "redirects": []
+      },
+      "telegram": {
+        "status": "NETWORK_ERROR",
+        "reason": "curl exit 7",
+        "http": 0,
+        "final_url": "https://web.telegram.org/",
+        "redirects": []
+      }
+    }
+  }
+]

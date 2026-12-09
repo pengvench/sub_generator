@@ -98,3 +98,10 @@ data/gitverse_publish_logs/
 /data/github-publish-state.json
 /data/github-publish.lock
 /data/github_publish_logs/
+
+/data/elevenlabs_runs/
+**/elevenlabs_working.txt
+**/elevenlabs_subscription.txt
+**/elevenlabs_report.*
+**/elevenlabs_blocked.txt
+**/elevenlabs_unknown.txt

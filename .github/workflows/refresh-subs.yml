@@ -13,7 +13,7 @@
 #      getpeername и пишутся в data/ping_host_ips.json) -> known_good
 #      -> split БС/ЧС. БЕЗ ГЕО — оно переехало в отдельный job.
 #   2. geo — geo_stage.py: rename «🇩🇪 DE peppo» (цепочка ip.sb→ip-api→
-#      ipwho) + drop «🌐 peppo» + персистентный кеш data/geo_cache.json.
+#      ipwho) + персистентный кеш data/geo_cache.json. «🌐 peppo» сохраняются.
 #      IP-хосты берёт из ping_host_ips.json (без повторного DNS).
 #      v12: «🇷🇺 RU»-узлы переносятся из preload_chs в preload_bs
 #      (после определения флага; никаких RU-серверов в ЧС).
@@ -65,12 +65,11 @@
 #     geoip «🇷🇺 RU»-узлы уезжают из preload_chs в preload_bs (geo_stage.py
 #     --ru-from/--ru-to). ЧС = WiFi/не-RU, RU-сервер там бесполезен.
 #   - Гео (job geo): цепочка api.ip.sb → ip-api.com → ipwho.is (метаданные,
-#     НЕ критерий жизни). Узлы «🌐 peppo» отбрасываются (инпут
-#     drop_geo_fallback; выключить — Run workflow → drop_geo_fallback=false).
+#     НЕ критерий жизни). Узлы «🌐 peppo» сохраняются по умолчанию.
 #   - Антифейк: --min-ping-ms 80 и --drop-cdn-ips — ВКЛЮЧЕНЫ.
 #   - Классификация БС/ЧС: гадайка по ключевым словам — ВКЛЮЧЕНА.
-#   - Только vless:// (--vless-only) — ВКЛЮЧЕНО, в т.ч. на cron
-#     (вердикт владельца 2026-10-11; отключить: ручной запуск → vless_only=false).
+#   - По умолчанию собираются VLESS, Shadowsocks и Hysteria2 (hy2).
+#     Hysteria2 проходит проверку через sing-box, минуя TCP-ping.
 #   - User-Agent (v6): феч подписок = v2rayNG/1.10.8; пробы = Chrome 141.
 #   - Недоказанные эвристики (cross-dedup) — ВЫКЛЮЧЕНЫ (см. --help).
 #   - v10 (инцидент 2026-10-09: job refresh убит на 45:00, geoip 7600/8132):
@@ -96,11 +95,11 @@ on:
       vless_only:
         description: "Только vless:// конфиги"
         type: boolean
-        default: true
+        default: false
       drop_geo_fallback:
         description: "Отбрасывать '🌐 peppo' (гео неизвестно)"
         type: boolean
-        default: true
+        default: false
       max_ping_ms:
         description: "Порог TCP-connect в refresh, мс"
         type: number
@@ -212,7 +211,8 @@ jobs:
             --known-good-mode none \
             --split-bs-chs \
             --ping-ips-out data/ping_host_ips.json \
-            ${{ (github.event_name != 'workflow_dispatch' || inputs.vless_only != false) && '--vless-only' || '' }} \
+            --protocols vless shadowsocks hysteria2 \
+            ${{ inputs.vless_only && '--vless-only' || '' }} \
             --max-servers 0
 
       - name: Upload stage-pool artifact
@@ -238,7 +238,7 @@ jobs:
           if-no-files-found: error
 
   # ==========================================================================
-  # JOB 2/5: GEO — переименование + дроп «🌐 peppo» (ОТДЕЛЬНЫЙ job, v11).
+  # JOB 2/5: GEO — переименование и опциональный дроп «🌐 peppo».
   # ==========================================================================
   geo:
     runs-on: ubuntu-24.04
@@ -258,19 +258,12 @@ jobs:
           name: stage-pool
           path: data
 
-      - name: Geo rename + drop unknown (geo_stage.py)
+      - name: Geo rename (geo_stage.py)
         # Пулы переименовываются «🇩🇪 DE peppo» (цепочка ip.sb→ip-api→ipwho,
-        # кеш data/geo_cache.json) и «🌐 peppo» выбрасывается (кроме
-        # --keep-unknown; инпут drop_geo_fallback как раньше).
+        # кеш data/geo_cache.json). «🌐 peppo» отбрасываются по явному запросу.
         # IP-хосты — из ping_host_ips.json (захвачены пингом, без DNS).
         # v12: «🇷🇺 RU»-узлы переносятся из preload_chs в preload_bs —
         # никаких RU-серверов в ЧС (вердикт владельца 2026-10-13).
-        #
-        # schedule-safe + фикс идиомы (2026-10-09): `X && '' || Y` в GHA
-        # даёт Y ВСЕГДА (пустая строка falsy) — --keep-unknown
-        # передавался на ЛЮБОМ триггере, и дроп «🌐 peppo» молча не
-        # работал с v11 даже при ручном запуске с default=true.
-        # Теперь: --keep-unknown ТОЛЬКО при dispatch с явным false.
         run: |
           python3 scripts/geo_stage.py \
             --pool data/preload_bs.txt \
@@ -282,7 +275,7 @@ jobs:
             --timeout 8.0 \
             --ru-from data/preload_chs.txt \
             --ru-to data/preload_bs.txt \
-            ${{ (github.event_name == 'workflow_dispatch' && inputs.drop_geo_fallback == false) && '--keep-unknown' || '' }}
+            ${{ !inputs.drop_geo_fallback && '--keep-unknown' || '' }}
           echo "=== preload_bs.txt (first 3) ==="
           head -n 3 data/preload_bs.txt 2>/dev/null || true
 
@@ -320,7 +313,7 @@ jobs:
           # pip install НЕ нужен: alive_test.py — чистый stdlib.
 
       - name: Download stage-geo
-        # Пулы УЖЕ переименованы и очишены от «🌐 peppo» (job geo).
+        # Пулы уже переименованы (job geo).
         # Если geo упал — этот job не стартует (needs); publish подхватит
         # stage-pool и застрахуется fallback'ами.
         uses: actions/download-artifact@v5
@@ -499,7 +492,7 @@ jobs:
           path: data
 
       - name: Download stage-geo (поверх)
-        # Пулы ПЕРЕИМЕНОВАННЫЕ и без «🌐 peppo». continue-on-error: geo
+        # Пулы переименованы. continue-on-error: geo
         # упал → работаем с сырыми пинг-пулами из stage-pool (без rename
         # и без drop peppo — лучше нечего, чем пусто).
         uses: actions/download-artifact@v5

@@ -64,7 +64,8 @@ def validate_and_encode(text):
 def publish(directory, state):
     report = json.loads((directory / 'report.json').read_text(encoding='utf-8'))
     if (report.get('interrupted') or not report.get('finished') or not report.get('deep_checks')
-            or report.get('profile_version', 0) < 5 or report.get('geo_renaming') != 'exit_ip'):
+            or report.get('profile_version', 0) < checks.PROFILE_VERSION
+            or report.get('geo_renaming') != 'exit_ip'):
         raise ValueError('Only finished deep-check runs may be published')
     updated = 0
     for family, name in (('bs', 'subs.txt'), ('chs', 'subs_chs.txt')):
@@ -98,7 +99,8 @@ def main():
     state = load_status()
     state.pop('error_type', None)
     state.update(running=True, phase='checking', last_attempt=now(), processed=0,
-                 profile='telegram_media_4m_exit_ip_geo_no_youtube_ip_fallback', workers=32, media_workers=checks.MEDIA_WORKERS)
+                 profile='telegram_api_media_4m_exit_ip_geo_no_youtube_ip_fallback',
+                 workers=32, media_workers=checks.MEDIA_WORKERS)
     STOP_FILE.unlink(missing_ok=True)
     quit_monitor = threading.Event()
 

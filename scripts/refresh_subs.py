@@ -448,7 +448,7 @@ def _ping_filter(nodes: list[XrayNode], *, timeout: float, workers: int,
                  max_ping_ms: float = 0, min_ping_ms: float = 80.0,
                  drop_cdn_ips: bool = True,
                  host_ips_out: dict[str, str] | None = None) -> list[XrayNode]:
-    """Пропинговать узлы параллельно, оставить только TCP-доступные.
+    """Отфильтровать TCP-узлы, оставив UDP-узлы для проверки через ядро.
 
     ENDPOINT-DEDUP: все конфиги на одном host:port имеют ИДЕНТИЧНЫЙ
     TCP-результат (fp/sni/uuid не меняют TCP-connect) — пингуем каждый
@@ -476,7 +476,9 @@ def _ping_filter(nodes: list[XrayNode], *, timeout: float, workers: int,
                  f"узлов БУДУТ ПОТЕРЯНЫ. Уберите --max-ping-nodes или поставьте 0.")
         nodes = nodes[:max_nodes]
 
-    # Группируем конфиги по уникальным endpoint'ам (host, port).
+    # QUIC-узел может вообще не слушать TCP на своём порту.
+    udp_protocols = {"hysteria", "hysteria2", "hy2", "tuic"}
+    udp_nodes = set()
     endpoint_nodes: dict[tuple[str, int], list[XrayNode]] = {}
     for n in nodes:
         host = (n.host or "").strip()
@@ -486,10 +488,15 @@ def _ping_filter(nodes: list[XrayNode], *, timeout: float, workers: int,
             port = 0
         if not host or port <= 0:
             continue  # невалидный узел — до сокетов не дойдёт, будет отброшен
+        if n.protocol in udp_protocols:
+            if _is_valid_hostname(host, drop_cdn_ips=drop_cdn_ips):
+                udp_nodes.add(n.key)
+            continue
         endpoint_nodes.setdefault((host, port), []).append(n)
     endpoints = list(endpoint_nodes.keys())
     log_sink(f"[gha] ping: {len(nodes)} configs → {len(endpoints)} unique "
              f"host:port endpoints (endpoint-dedup, результат мапится на все конфиги)")
+    log_sink(f"[gha] UDP candidates for core check: {len(udp_nodes)}")
 
     alive_eps: dict[tuple[str, int], float] = {}  # endpoint -> latency
     lock = threading.Lock()
@@ -542,7 +549,10 @@ def _ping_filter(nodes: list[XrayNode], *, timeout: float, workers: int,
         return (host, port)
 
     alive_ep_set = set(alive_eps)
-    result = [n for n in nodes if _ep_of(n) in alive_ep_set]
+    result = [
+        n for n in nodes
+        if (n.key in udp_nodes if n.protocol in udp_protocols else _ep_of(n) in alive_ep_set)
+    ]
 
     latencies = sorted(alive_eps.values())
     if latencies:
@@ -867,7 +877,7 @@ def _geo_rename_nodes(nodes: list[XrayNode], *, workers: int, timeout: float,
 # ---------------------------------------------------------------------- dedup
 
 def _dedup_by_server(nodes: list[XrayNode], log_sink, label: str) -> list[XrayNode]:
-    """Дедупликация по серверу (host:port:pbk:sid:sni) — держать fp=chrome+firefox.
+    """Дедупликация VLESS по серверу (host:port:pbk:sid:sni).
 
     Один сервер с 5-49 разными fp — оставляем только chrome и firefox
     (если их нет — первый попавшийся). Вызывается ДО TCP-ping и geo-rename
@@ -875,9 +885,12 @@ def _dedup_by_server(nodes: list[XrayNode], log_sink, label: str) -> list[XrayNo
     fp не меняет ни TCP-connect, ни IP). Порядок внутри — по первому
     вхождению группы; SNI-сортировка ниже наведёт итоговый порядок.
     """
-    groups: dict[str, list[XrayNode]] = {}
+    groups: dict[tuple, list[XrayNode]] = {}
     for n in nodes:
-        key = f"{n.host}:{n.port}:{n.query.get('pbk','')}:{n.query.get('sid','')}:{n.query.get('sni','')}"
+        if n.protocol == "vless":
+            key = ("vless", n.host, n.port, *(n.query.get(p, "") for p in ("pbk", "sid", "sni")))
+        else:
+            key = n.key
         groups.setdefault(key, []).append(n)
     deduped: list[XrayNode] = []
     for group in groups.values():
@@ -1071,7 +1084,7 @@ def main(argv: list[str]) -> int:
                    default=REPO / "data" / "preload_report.json",
                    help="Куда писать короткий JSON-отчёт (по умолчанию: data/preload_report.json).")
     p.add_argument("--with-ping", action="store_true",
-                   help="Включить TCP-ping (socket connect, без xray). Оставит только TCP-доступные узлы.")
+                   help="Проверить TCP-узлы через socket connect. UDP-узлы остаются для проверки через ядро.")
     p.add_argument("--ping-timeout", type=float, default=3.0,
                    help="Таймаут TCP-ping, сек (по умолчанию: 3.0).")
     p.add_argument("--ping-workers", type=int, default=16,
@@ -1247,6 +1260,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--vless-only", action="store_true", default=False,
                    help="Собирать ТОЛЬКО vless:// конфиги. Все trojan/ss/vmess/"
                         "hysteria2/tuic отбрасываются. Default: OFF (все протоколы).")
+    p.add_argument("--protocols", nargs="+", choices=("vless", "shadowsocks", "hysteria2"),
+                   help="Ограничить сбор протоколами VLESS, Shadowsocks (ss://) или Hysteria2 (hy2://).")
     # saved_subs/ — авто-мёрдж (как в локальном GUI по умолчанию).
     # GHA автоматически их подхватывает. --no-saved-subs чтобы выключить.
     p.add_argument("--saved-subs-dir", type=Path,
@@ -1424,16 +1439,13 @@ def main(argv: list[str]) -> int:
     if args.dedup_by_server and nodes:
         nodes = _dedup_by_server(nodes, log, "pool")
 
-    # --vless-only — отсев НЕ-vless конфигов (trojan/ss/vmess/hy2/tuic).
-    # Применяется ПОСЛЕ collect, ДО ping (чтобы не пинговать то, что всё равно отбросим).
-    if args.vless_only:
-        before_vless = len(nodes)
-        nodes = [n for n in nodes if (n.protocol or "").lower() == "vless"]
-        dropped_vless = before_vless - len(nodes)
-        log(f"[gha] --vless-only: dropped {dropped_vless} non-vless nodes "
-            f"(trojan/ss/vmess/hy2/tuic). Before: {before_vless}, after: {len(nodes)}")
+    protocols = ["vless"] if args.vless_only else args.protocols
+    if protocols:
+        before = len(nodes)
+        nodes = [n for n in nodes if n.protocol in protocols]
+        log(f"[gha] protocols {', '.join(protocols)}: {before} → {len(nodes)}")
         if not nodes:
-            log("[gha] WARNING: 0 vless nodes after filter — preload.txt NOT written")
+            log("[gha] WARNING: 0 nodes after protocol filter — preload.txt NOT written")
             return 1
 
     # 3) SNI-категоризация (БС/ЧС/серый/фейк/none) И опциональная фильтрация.
@@ -1532,7 +1544,7 @@ def main(argv: list[str]) -> int:
                              min_ping_ms=args.min_ping_ms,
                              drop_cdn_ips=args.drop_cdn_ips,
                              host_ips_out=ping_host_ips)
-        log(f"[gha] ping: {len(alive)}/{len(nodes)} alive "
+        log(f"[gha] ping: {len(alive)}/{len(nodes)} candidates retained "
             f"({len(ping_host_ips)} host IPs captured для geo-rename)")
         nodes = alive
 
@@ -1565,7 +1577,7 @@ def main(argv: list[str]) -> int:
         # Дедуп: не добавляем если уже в nodes (по node.key).
         existing_keys = {n.key for n in nodes}
         for kg in kg_nodes_to_append:
-            if kg.key not in existing_keys:
+            if (not protocols or kg.protocol in protocols) and kg.key not in existing_keys:
                 nodes.append(kg)
                 existing_keys.add(kg.key)
         if kg_nodes_to_append:

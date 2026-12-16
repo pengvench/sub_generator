@@ -35,7 +35,7 @@ MEDIA_SLOTS = threading.BoundedSemaphore(MEDIA_WORKERS)
 NODE_PORTS = queue.Queue()
 for _port in engine._PORT_POOL:
     NODE_PORTS.put(_port)
-PROFILE_VERSION = 5
+PROFILE_VERSION = 6
 EXIT_IP_ENDPOINTS = (
     'https://api.ipify.org',
     'https://icanhazip.com',
@@ -217,15 +217,29 @@ def exit_geo_export(working, membership, report, log):
     return list(dict.fromkeys(emitted)), mapped
 
 
+def telegram_api_probe(port, timeout):
+    from runtime.netsocks import _socks_https_head_status
+    from runtime.types import TELEGRAM_API_HEAD_TARGET
+
+    result = _socks_https_head_status('127.0.0.1', port, *TELEGRAM_API_HEAD_TARGET, timeout)
+    if result is None:
+        return {'passed': False, 'http_code': None, 'latency_ms': None}
+    code, latency = result
+    return {'passed': code in (200, 302), 'http_code': code, 'latency_ms': round(latency, 1)}
+
+
 def deep_availability(port, timeout):
     from checkers.blocked_services import _run_services_check
     from checkers.telegram_pro import _socks_mtproto_auth, TELEGRAM_MT_PROTO_DCS
+    api = telegram_api_probe(port, timeout)
+    if not api['passed']:
+        return {'passed': False, 'telegram_api': api, 'voice_call_tested': False}
     auth = any(_socks_mtproto_auth('127.0.0.1', port, host, target_port, timeout)
                for host, target_port in TELEGRAM_MT_PROTO_DCS[:2])
     media = telegram_media_probe(port, timeout)
     services = _run_services_check('127.0.0.1', port, timeout, excluded_services=('youtube',))
     return {'passed': auth and media['passed'] and services.accepted,
-            'telegram_mtproto': auth, 'telegram_media': media,
+            'telegram_api': api, 'telegram_mtproto': auth, 'telegram_media': media,
             'services': services.row(), 'voice_call_tested': False}
 
 

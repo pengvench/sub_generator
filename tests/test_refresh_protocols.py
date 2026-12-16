@@ -9,6 +9,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import refresh_subs as refresh
 import geo_stage
+import alive_test
+from runtime.parse import parse_node_link
 from singbox_convert import sing_box_full_config
 from subgen.geo import set_node_name
 
@@ -53,3 +55,28 @@ class RefreshProtocolsTests(unittest.TestCase):
                 self.assertEqual(node.name, "🌐 peppo")
                 config, reason = sing_box_full_config(node, "127.0.0.1", 10808)
                 self.assertIsNotNone(config, reason)
+
+    def test_alive_requires_api_and_video_when_media_is_mandatory(self):
+        node = parse_node_link("hy2://sample@example.com:443")
+        for api_code, media_ok, status in (
+            (302, False, "dead"),
+            (403, True, "dead"),
+            (302, True, "alive"),
+        ):
+            with self.subTest(api=api_code, media=media_ok):
+                def http_probe(port, url, timeout):
+                    code = api_code if url == "https://api.telegram.org/" else 200
+                    return {"ok": True, "http_code": code, "ttfb_ms": 100}, "8.8.8.8"
+
+                with (
+                    patch.object(alive_test, "_curl_probe", side_effect=http_probe),
+                    patch.object(alive_test, "_wait_for_socks5", return_value=True),
+                    patch.object(alive_test, "_geo_lookup_code", return_value=("", "")),
+                    patch.object(alive_test.subprocess, "Popen"),
+                    patch.object(alive_test, "probe_telegram_video", return_value={
+                        "passed": media_ok, "reason": "video_probe_result",
+                    }) as media,
+                ):
+                    result = alive_test._test_node(node, Path("sing-box"), require_telegram_media=True)
+                self.assertEqual(result["status"], status)
+                self.assertEqual(media.call_count, int(api_code == 302))

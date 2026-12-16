@@ -27,12 +27,15 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import logging
 import re
 import socket
+import ssl
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Event
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -154,6 +157,87 @@ def _channel_page_url_for_pagination(channel_url: str, html: str) -> str | None:
         return None
     path = split.path or "/s/"
     return f"{split.scheme}://{split.netloc}{path}?before={oldest}"
+
+
+def probe_telegram_video(port: int, timeout: float, *, stop: Event | None = None) -> dict:
+    """Check actual MP4 bytes via the same SOCKS tunnel; never calculate throughput."""
+    from runtime.netsocks import _socks_https_get_body, _socks_open_connection
+    channel = TG_WEB_CHANNEL_URL
+    urls = []
+    for _ in range(2):
+        parsed = urlsplit(channel)
+        path = parsed.path + ('?' + parsed.query if parsed.query else '')
+        ok, page, status = _socks_https_get_body('127.0.0.1', port, 't.me', 443, 't.me', path,
+                                              timeout, max_bytes=512 * 1024)
+        if not ok or status != 200:
+            return {'passed': False, 'reason': 'channel_unreachable', 'page_status': status}
+        text = page.decode('utf-8', 'replace')
+        urls = extract_tg_video_urls(text)
+        if urls:
+            break
+        previous = _channel_page_url_for_pagination(channel, text)
+        if not previous:
+            break
+        channel = previous
+    if not urls:
+        return {'passed': False, 'reason': 'no_video_in_preview'}
+    for media_url in urls[:TG_MEDIA_VIDEOS_TO_TRY]:
+        parsed = urlsplit(media_url)
+        host = (parsed.hostname or '').lower()
+        if parsed.scheme != 'https' or not host.endswith('.telesco.pe'):
+            continue
+        raw = None
+        tls = None
+        try:
+            raw = _socks_open_connection('127.0.0.1', port, host, 443, timeout)
+            if raw is None:
+                continue
+            tls = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+            raw = None
+            tls.settimeout(8)
+            path = parsed.path + ('?' + parsed.query if parsed.query else '')
+            tls.sendall((f'GET {path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=0-{TG_MEDIA_MAX_BYTES - 1}\r\n'
+                         'Accept-Encoding: identity\r\nConnection: close\r\n\r\n').encode('ascii'))
+            response = http.client.HTTPResponse(tls)
+            response.begin()
+            if response.status not in (200, 206):
+                continue
+            target_bytes = TG_MEDIA_MAX_BYTES
+            if response.status == 206:
+                # Require the requested prefix, or the whole MP4 if it is smaller.
+                content_range = response.getheader('Content-Range') or ''
+                match = re.fullmatch(r'bytes 0-(\d+)/(\d+)', content_range)
+                if not match:
+                    continue
+                end, total = map(int, match.groups())
+                target_bytes = min(TG_MEDIA_MAX_BYTES, total)
+                if not target_bytes - 1 <= end < total:
+                    continue
+            else:
+                length = response.getheader('Content-Length') or ''
+                if length.isascii() and length.isdecimal():
+                    target_bytes = min(TG_MEDIA_MAX_BYTES, int(length))
+            body = bytearray()
+            deadline = time.monotonic() + 25
+            tls.settimeout(6)
+            while len(body) < target_bytes and time.monotonic() < deadline and not (stop and stop.is_set()):
+                part = response.read1(min(65536, target_bytes - len(body)))
+                if not part:
+                    break
+                body.extend(part)
+            # A login/anti-bot HTML page cannot pass as a video download.
+            passed = len(body) >= target_bytes >= 16384 and b'ftyp' in body[:64]
+            if passed:
+                return {'passed': True, 'reason': 'mp4_bytes_received', 'bytes_received': len(body),
+                        'http_code': response.status, 'byte_limit': TG_MEDIA_MAX_BYTES}
+        except (OSError, ssl.SSLError, http.client.HTTPException):
+            pass
+        finally:
+            if tls is not None:
+                tls.close()
+            if raw is not None:
+                raw.close()
+    return {'passed': False, 'reason': 'video_bytes_unavailable_or_stalled', 'byte_limit': TG_MEDIA_MAX_BYTES}
 
 
 # ---------------------------------------------------------------------------

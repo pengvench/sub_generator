@@ -4,7 +4,7 @@
 # БЕЗ ИСКУССТВЕННЫХ ТАЙМАУТОВ (убраны по требованию владельца):
 #
 #   refresh ──→ geo ──→ alive-bs ──┐
-#        │                ├──→ publish (merge + fallback'и + коммит)
+#        │                ├──→ publish (проверенные подписки + коммит)
 #        └────────────→ alive-chs ┘ (needs: geo)
 #
 #   1. refresh — sync SNI → fetch TG → refresh_subs.py: fetch -> dedup
@@ -19,8 +19,8 @@
 #      (после определения флага; никаких RU-серверов в ЧС).
 #   3. alive-bs / alive-chs — ПАРАЛЛЕЛЬНО после geo: sing-box/xray
 #      SOCKS5 + HTTP-пробы через прокси (exit-IP api.ipify.org +
-#      ig/yt/tg; порог --max-latency-ms на TTFB пробы exit-IP).
-#   4. publish — merge результатов, fallback'и, base64 → subs.txt /
+#      ig/yt; обязательные Bot API и загрузка Telegram-видео).
+#   4. publish — проверенные результаты, base64 → subs.txt /
 #      subs_chs.txt, коммит в main (явный git, v13: если main уехал за
 #      время прогона — перенос изменений прогона на свежий main).
 #
@@ -314,8 +314,6 @@ jobs:
 
       - name: Download stage-geo
         # Пулы уже переименованы (job geo).
-        # Если geo упал — этот job не стартует (needs); publish подхватит
-        # stage-pool и застрахуется fallback'ами.
         uses: actions/download-artifact@v5
         with:
           name: stage-geo
@@ -346,16 +344,13 @@ jobs:
           chmod +x bin/xray
           bin/xray version
 
-      - name: Alive-test БС (sing-box/xray SOCKS5 + HTTP-пробы)
-        # Порог --max-latency-ms применяется к TTFB пробы exit-IP (одна
-        # величина для всех узлов). alive_test.py выходит с кодом 1 при
-        # 0 alive — это НЕ фейл шага: гасим код (|| echo), publish
-        # ветвится по числу строк-узлов в output-файле.
+      - name: Alive-test БС (SOCKS5, Bot API и Telegram-медиа)
         run: |
+          mkdir -p alive-result
           python scripts/alive_test.py \
             --input data/preload_bs.txt \
-            --output data/preload_bs_alive.txt \
-            --report data/alive_test_report.json \
+            --output alive-result/preload_bs_alive.txt \
+            --report alive-result/alive_test_report.json \
             --singbox-bin bin/sing-box \
             --xray-bin bin/xray \
             --source-map data/source_map.json \
@@ -363,22 +358,15 @@ jobs:
             --workers 32 \
             --head-timeout 8 \
             --startup-timeout 5 \
-            --max-latency-ms ${{ inputs.max_latency_ms || 4000 }} \
-            || echo "[gha] alive-test BS: exit=$? (0 alive или ошибка прогона)"
-          BS_ALIVE=0
-          if [ -f data/preload_bs_alive.txt ]; then
-            BS_ALIVE=$(($(wc -l < data/preload_bs_alive.txt) - 1))
-          fi
-          echo "[gha] alive-test BS: $BS_ALIVE alive"
+            --require-telegram-media \
+            --max-latency-ms ${{ inputs.max_latency_ms || 4000 }}
 
       - name: Upload alive-bs artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: alive-bs-out
-          path: |
-            data/preload_bs_alive.txt
-            data/alive_test_report.json
+          path: alive-result/
           retention-days: 3
           if-no-files-found: warn
 
@@ -430,16 +418,13 @@ jobs:
           chmod +x bin/xray
           bin/xray version
 
-      - name: Alive-test ЧС (sing-box/xray SOCKS5 + HTTP-пробы)
+      - name: Alive-test ЧС (SOCKS5, Bot API и Telegram-медиа)
         run: |
-          if [ ! -s data/preload_chs.txt ]; then
-            echo "[gha] preload_chs.txt пуст/отсутствует — alive-test ChS пропущен"
-            exit 0
-          fi
+          mkdir -p alive-result
           python scripts/alive_test.py \
             --input data/preload_chs.txt \
-            --output data/preload_chs_alive.txt \
-            --report data/alive_test_chs_report.json \
+            --output alive-result/preload_chs_alive.txt \
+            --report alive-result/alive_test_chs_report.json \
             --singbox-bin bin/sing-box \
             --xray-bin bin/xray \
             --source-map data/source_map.json \
@@ -447,34 +432,26 @@ jobs:
             --workers 32 \
             --head-timeout 8 \
             --startup-timeout 5 \
-            --max-latency-ms ${{ inputs.max_latency_ms || 4000 }} \
-            || echo "[gha] alive-test ChS: exit=$? (0 alive или ошибка прогона)"
-          CHS_ALIVE=0
-          if [ -f data/preload_chs_alive.txt ]; then
-            CHS_ALIVE=$(($(wc -l < data/preload_chs_alive.txt) - 1))
-          fi
-          echo "[gha] alive-test ChS: $CHS_ALIVE alive"
+            --require-telegram-media \
+            --max-latency-ms ${{ inputs.max_latency_ms || 4000 }}
 
       - name: Upload alive-chs artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: alive-chs-out
-          path: |
-            data/preload_chs_alive.txt
-            data/alive_test_chs_report.json
+          path: alive-result/
           retention-days: 3
           if-no-files-found: warn
 
   # ==========================================================================
-  # JOB 5/5: merge результатов, fallback'и, base64, коммит в main.
+  # JOB 5/5: сырые пулы, проверенные подписки и коммит в main.
   # ==========================================================================
   publish:
     runs-on: ubuntu-24.04
     needs: [refresh, geo, alive-bs, alive-chs]
-    # always() — publish живёт даже если geo/alive упали (тогда остаются
-    # пингованные списки из stage-pool). Но если упал refresh — публиковать
-    # нечего, пропускаем. Страховка от случайного зеркала — как у всех.
+    # Сырые пулы можно обновить после refresh даже при сбое проверки.
+    # Подписки обновляются только из успешных alive-job.
     if: always() && github.server_url == 'https://github.com' && needs.refresh.result == 'success'
     # БЕЗ моего таймаута (v11).
 
@@ -502,70 +479,43 @@ jobs:
         continue-on-error: true
 
       - name: Download alive-bs result
-        # continue-on-error: если alive-bs упал/артефакт не создан —
-        # используем пингованный preload_bs.txt из stage-pool (fail-safe).
+        if: ${{ !cancelled() && needs.alive-bs.result == 'success' }}
         uses: actions/download-artifact@v5
         with:
           name: alive-bs-out
-          path: data
+          path: alive-results/bs
         continue-on-error: true
 
       - name: Download alive-chs result
+        if: ${{ !cancelled() && needs.alive-chs.result == 'success' }}
         uses: actions/download-artifact@v5
         with:
           name: alive-chs-out
-          path: data
+          path: alive-results/chs
         continue-on-error: true
 
-      - name: Merge results + fallbacks + base64
-        # Правила слияния:
-        #   BS: alive-файл есть И >0 узлов → заменяем; alive-файл ЕСТЬ, но
-        #       0 узлов → пол known_good (0 alive — не отдаём мусор и не
-        #       отдаём пустоту); alive-файла НЕТ (job упал) → оставляем
-        #       пингованный preload_bs.txt из stage-pool.
-        #   ChS: alive>0 → заменяем; иначе — оставляем исходный (ЧС —
-        #       WiFi-список, known_good-пол не нужен).
-        # output-файл содержит header-строку → [ -s ] всегда true, считаем
-        # СТРОКИ-УЗЛЫ (wc -l - 1), а не размер файла.
-        #
-        # ПОЛЫ ДЛЯ GITVERSE: до замены сохраняем сырые пинг-фильтрованные
-        # пулы в data/pool_bs.txt / data/pool_chs.txt — их по raw-ссылкам
-        # забирает ОТДЕЛЬНЫЙ репо sub_generator_alive на GitVerse и гоняет
-        # по ним alive-test ИЗ РФ (vantage РФ ≠ vantage GitHub). Пулы в
-        # коммите живут рядом с alive-списками.
+      - name: Save raw pools and publish media-checked subscriptions
         run: |
-          set -u
-          cp data/preload_bs.txt data/pool_bs.txt 2>/dev/null || : > data/pool_bs.txt
-          cp data/preload_chs.txt data/pool_chs.txt 2>/dev/null || : > data/pool_chs.txt
-          echo "[gha] raw pools for GitVerse alive-test: pool_bs=$(wc -l < data/pool_bs.txt) pool_chs=$(wc -l < data/pool_chs.txt) строк"
+          cp data/preload_bs.txt data/pool_bs.txt
+          cp data/preload_chs.txt data/pool_chs.txt
+          git restore --source=HEAD --worktree -- data/preload_bs.txt data/preload_chs.txt
 
-          if [ -f data/preload_bs_alive.txt ] && [ "$(($(wc -l < data/preload_bs_alive.txt) - 1))" -gt 0 ]; then
-            BS_ALIVE=$(($(wc -l < data/preload_bs_alive.txt) - 1))
-            echo "[gha] alive-test BS: $BS_ALIVE alive — replacing preload_bs.txt"
-            cp data/preload_bs_alive.txt data/preload_bs.txt
-          elif [ -f data/preload_bs_alive.txt ]; then
-            echo "[gha] alive-test BS: 0 alive — FALLBACK: preload_bs.txt = known_good.txt"
-            { echo "# alive-test fallback: 0 alive nodes — держим known_good"; \
-              cat data/known_good.txt 2>/dev/null || echo "# (known_good.txt отсутствует)"; \
-            } > data/preload_bs.txt
-          else
-            echo "[gha] alive-test BS: артефакт не найден (job упал?) — оставляем пингованный preload_bs.txt"
-          fi
+          publish_checked() {
+            local family="$1" subscription="$2" report="$3"
+            local filename="preload_${family}_alive.txt"
+            local checked="alive-results/${family}/${filename}"
+            if [ ! -f "$checked" ] || [ ! -f "alive-results/${family}/$report" ]; then
+              echo "[gha] $family: нет завершённой проверки, подписка остаётся прежней"
+              return
+            fi
+            cp "$checked" "data/$filename"
+            cp "$checked" "data/preload_${family}.txt"
+            cp "alive-results/${family}/$report" "data/$report"
+            base64 -w 0 "$checked" > "$subscription"
+          }
 
-          if [ -f data/preload_chs_alive.txt ] && [ "$(($(wc -l < data/preload_chs_alive.txt) - 1))" -gt 0 ]; then
-            CHS_ALIVE=$(($(wc -l < data/preload_chs_alive.txt) - 1))
-            echo "[gha] alive-test ChS: $CHS_ALIVE alive — replacing preload_chs.txt"
-            cp data/preload_chs_alive.txt data/preload_chs.txt
-          else
-            echo "[gha] alive-test ChS: 0 alive / артефакт не найден — keeping original preload_chs.txt"
-          fi
-
-          echo "[gha] generating subs.txt (БС alive-confirmed base64)..."
-          cat data/preload_bs.txt | base64 -w 0 > subs.txt
-          echo "[gha] subs.txt (БС): $(wc -c < subs.txt) bytes ($(wc -l < data/preload_bs.txt) configs)"
-          echo "[gha] generating subs_chs.txt (ЧС alive-confirmed base64)..."
-          cat data/preload_chs.txt | base64 -w 0 > subs_chs.txt
-          echo "[gha] subs_chs.txt (ЧС): $(wc -c < subs_chs.txt) bytes ($(wc -l < data/preload_chs.txt) configs)"
+          publish_checked bs subs.txt alive_test_report.json
+          publish_checked chs subs_chs.txt alive_test_chs_report.json
 
       - name: Show stats
         if: always()

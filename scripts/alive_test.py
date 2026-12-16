@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -69,6 +70,7 @@ sys.path.insert(0, str(REPO / "python"))
 from runtime.parse import parse_node_link, _node_links_from_text
 from runtime.types import XrayNode
 from singbox_convert import sing_box_full_config
+from checkers.tg_media import probe_telegram_video
 
 # Пробы через прокси: сначала exit-IP, затем заблокированные в РФ сервисы.
 # Лёгкие generate_204-эндпоинты проходят даже на перегруженных серверах,
@@ -165,7 +167,7 @@ def _curl_probe(listen_port: int, url: str, timeout: float) -> tuple[dict, str]:
     }
     try:
         proc = subprocess.run(
-            ["curl", "-sS", "--socks5-hostname", f"127.0.0.1:{listen_port}",
+            ["curl", "-q", "-sS", "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{listen_port}",
              "--max-time", str(timeout),
              "-A", _PROBE_UA,
              "-w", _CURL_WRITE_OUT, url],
@@ -277,6 +279,7 @@ def _test_node(node: XrayNode, singbox_bin: Path,
                head_timeout: float = 8.0, startup_timeout: float = 5.0,
                max_latency_ms: float = 2000,
                min_services: int = 1,
+               require_telegram_media: bool = False,
                runner_ip: str = "") -> dict:
     """Полная проверка узла. latency-порог применяется к TTFB пробы exit-IP."""
     result: dict = {
@@ -309,7 +312,9 @@ def _test_node(node: XrayNode, singbox_bin: Path,
         result["error"] = f"config failed (sing-box: {reason})"
         return result
 
-    config_path = Path(tempfile.mkstemp(suffix=".json")[1])
+    fd, filename = tempfile.mkstemp(suffix=".json")
+    os.close(fd)
+    config_path = Path(filename)
     try:
         config_path.write_text(json.dumps(config), encoding="utf-8")
     except OSError as exc:
@@ -394,13 +399,22 @@ def _test_node(node: XrayNode, singbox_bin: Path,
                 result[svc_name] = "timeout" if not probe["ok"] else f"HTTP {code}"
 
         result["http_code"] = first_ok_code
-        if service_ok >= min_services:
-            result["status"] = "alive"
-        else:
+        if service_ok < min_services:
             result["status"] = "dead"
             result["error"] = (f"ip_changed={exit_ip[:20]} but only "
                                f"{service_ok}/{len(_TEST_URLS) - 1} services ok "
                                f"(min {min_services})")
+            return result
+        if require_telegram_media:
+            if result["telegram"] not in (200, 302):
+                result.update(status="dead", error="telegram_api_unconfirmed")
+                return result
+            media = probe_telegram_video(listen_port, head_timeout)
+            result["telegram_media"] = media
+            if not media["passed"]:
+                result.update(status="dead", error=f"telegram_media:{media['reason']}")
+                return result
+        result["status"] = "alive"
         return result
 
     finally:
@@ -451,6 +465,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--min-services", type=int, default=1,
                    help="Сколько из 3 сервисов должны ответить 2xx/3xx, "
                         "чтобы узел считался alive (default: 1).")
+    p.add_argument("--require-telegram-media", action="store_true",
+                   help="Требовать Telegram Bot API и загрузку реальных MP4-байтов через узел.")
     p.add_argument("--final-limit", type=int, default=0,
                    help="Обрез ПОСЛЕ alive-test: топ-N alive по TTFB. 0 = без лимита.")
     args = p.parse_args(argv)
@@ -478,7 +494,7 @@ def main(argv: list[str]) -> int:
         except Exception:
             continue
 
-    if not nodes:
+    if not nodes and (raw_urls or not args.require_telegram_media):
         log("[alive] FATAL: 0 valid nodes")
         return 1
 
@@ -521,6 +537,7 @@ def main(argv: list[str]) -> int:
                              startup_timeout=args.startup_timeout,
                              max_latency_ms=args.max_latency_ms,
                              min_services=args.min_services,
+                             require_telegram_media=args.require_telegram_media,
                              runner_ip=runner_ip): url
                    for n, url in nodes}
         done = 0
@@ -639,6 +656,7 @@ def main(argv: list[str]) -> int:
         "total_tested": len(nodes),
         "alive": alive_count,
         "dead": dead_count,
+        "telegram_media_required": args.require_telegram_media,
         "results": [results[url] for _, url in nodes],
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -646,7 +664,7 @@ def main(argv: list[str]) -> int:
                            encoding="utf-8")
     log(f"[alive] wrote report to {args.report}")
 
-    return 0 if alive_count > 0 else 1
+    return 0 if alive_count > 0 or args.require_telegram_media else 1
 
 
 if __name__ == "__main__":

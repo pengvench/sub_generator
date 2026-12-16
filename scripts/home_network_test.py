@@ -6,30 +6,27 @@ import base64
 import concurrent.futures
 import hashlib
 import html
-import http.client
 import ipaddress
 import json
 import os
 import queue
 from pathlib import Path
 import socket
-import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'python'))
 import alive_test as engine
+from checkers.tg_media import TG_MEDIA_MAX_BYTES, probe_telegram_video
 
 CREATE_HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
 STOP = threading.Event()
 DEEP_CHECKS = False
-MEDIA_BYTE_LIMIT = 4 * 1024 * 1024
 MEDIA_WORKERS = 4
 MEDIA_SLOTS = threading.BoundedSemaphore(MEDIA_WORKERS)
 NODE_PORTS = queue.Queue()
@@ -74,81 +71,9 @@ def telegram_media_probe(port, timeout):
     try:
         if STOP.is_set():
             raise InterruptedError('Stopped')
-        return _telegram_media_probe(port, timeout)
+        return probe_telegram_video(port, timeout, stop=STOP)
     finally:
         MEDIA_SLOTS.release()
-
-
-def _telegram_media_probe(port, timeout):
-    """Check actual MP4 bytes via the same SOCKS tunnel; never calculate throughput."""
-    from runtime.netsocks import _socks_https_get_body, _socks_open_connection
-    from checkers.tg_media import extract_tg_video_urls, _channel_page_url_for_pagination
-    channel = 'https://t.me/s/peppe_poppo'
-    urls = []
-    for _ in range(2):
-        parsed = urlsplit(channel)
-        path = parsed.path + ('?' + parsed.query if parsed.query else '')
-        ok, page, status = _socks_https_get_body('127.0.0.1', port, 't.me', 443, 't.me', path,
-                                              timeout, max_bytes=512 * 1024)
-        if not ok or status != 200:
-            return {'passed': False, 'reason': 'channel_unreachable', 'page_status': status}
-        text = page.decode('utf-8', 'replace')
-        urls = extract_tg_video_urls(text)
-        if urls:
-            break
-        previous = _channel_page_url_for_pagination(channel, text)
-        if not previous:
-            break
-        channel = previous
-    if not urls:
-        return {'passed': False, 'reason': 'no_video_in_preview'}
-    for media_url in urls[:2]:
-        parsed = urlsplit(media_url)
-        host = (parsed.hostname or '').lower()
-        if parsed.scheme != 'https' or not host.endswith('.telesco.pe'):
-            continue
-        raw = None
-        tls = None
-        try:
-            raw = _socks_open_connection('127.0.0.1', port, host, 443, timeout)
-            if raw is None:
-                continue
-            tls = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-            raw = None
-            tls.settimeout(8)
-            path = parsed.path + ('?' + parsed.query if parsed.query else '')
-            tls.sendall((f'GET {path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=0-{MEDIA_BYTE_LIMIT - 1}\r\n'
-                         'Accept-Encoding: identity\r\nConnection: close\r\n\r\n').encode('ascii'))
-            response = http.client.HTTPResponse(tls)
-            response.begin()
-            if response.status not in (200, 206):
-                continue
-            try:
-                length = int(response.getheader('Content-Length') or 0)
-            except (ValueError, TypeError):
-                length = 0
-            target_bytes = min(MEDIA_BYTE_LIMIT, length) if length > 0 else MEDIA_BYTE_LIMIT
-            body = bytearray()
-            deadline = time.monotonic() + 25
-            tls.settimeout(6)
-            while len(body) < target_bytes and time.monotonic() < deadline and not STOP.is_set():
-                part = response.read1(min(65536, target_bytes - len(body)))
-                if not part:
-                    break
-                body.extend(part)
-            # A login/anti-bot HTML page cannot pass as a video download.
-            passed = len(body) >= target_bytes >= 16384 and b'ftyp' in body[:64]
-            if passed:
-                return {'passed': True, 'reason': 'mp4_bytes_received', 'bytes_received': len(body),
-                        'http_code': response.status, 'byte_limit': MEDIA_BYTE_LIMIT}
-        except (OSError, ssl.SSLError, http.client.HTTPException):
-            pass
-        finally:
-            if tls is not None:
-                tls.close()
-            if raw is not None:
-                raw.close()
-    return {'passed': False, 'reason': 'video_bytes_unavailable_or_stalled', 'byte_limit': MEDIA_BYTE_LIMIT}
 
 
 def exit_geo_export(working, membership, report, log):
@@ -503,7 +428,7 @@ def _run(args, log=print):
     report = {'started': datetime.now(timezone.utc).isoformat(), 'home_ip': own_ip,
               'network_note': 'Home network with current router configuration; Karing test processes DIRECT.',
               'rounds': args.rounds, 'speed_tests': False, 'deep_checks': DEEP_CHECKS,
-              'profile_version': PROFILE_VERSION, 'media_byte_limit': MEDIA_BYTE_LIMIT,
+              'profile_version': PROFILE_VERSION, 'media_byte_limit': TG_MEDIA_MAX_BYTES,
               'workers': args.workers, 'media_workers': MEDIA_WORKERS, 'youtube_check': False,
               'exit_ip_endpoints': list(EXIT_IP_ENDPOINTS), 'baseline_ip_attempts': baseline_attempts,
               'geo_renaming': 'exit_ip' if DEEP_CHECKS else 'none', 'nodes': []}

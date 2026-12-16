@@ -1,6 +1,6 @@
 {
-  "timestamp": 1797420789,
-  "total_sources": 196,
+  "timestamp": 1797449127,
+  "total_sources": 188,
   "failed_sources": [
     "https://vpnsvpns.github.io/Prihs/white.json",
     "https://nowmeow.pw/8ybBd3fdCAQ6Ew5H0d66Y1hMbh63GpKUtEXQClIu/whitelist",
@@ -15,21 +15,21 @@
     "https://whitelist.etoneya.baby",
     "https://pozor.bond/sub/5qsbui9cf4",
     "https://pozor.bond/sub/6i9dnv37cudz",
-    "https://pozor.bond/sub/vzal49dpeu1f",
-    "https://pozor.bond/sub/h29399r90wnq",
     "https://pozor.bond/sub/utcwry9vug6k",
-    "https://pozor.bond/sub/obforum",
+    "https://pozor.bond/sub/h29399r90wnq",
     "https://pozor.bond/sub/2",
+    "https://pozor.bond/sub/vzal49dpeu1f",
+    "https://pozor.bond/sub/obforum",
     "https://pozor.bond/sub/aic7epxbdnnc",
     "https://mirror.gidroksi.fun/msub/ModulVPN",
     "https://pozor.bond/sub/fdxvhj7zoh",
     "https://bit.ly/SubscribeMirror#PieProject",
-    "https://walide.ru/exec?url=http%3A%2F%2F144.31.5.17%3A5051%2Fecnnqn%2Fsub%2FZUp5cGl0LDE3OTcyNzA1MDUyjBhV_MMsU",
     "https://walide.ru/exec?url=http%3A%2F%2F144.31.5.17%3A5051%2Fecnnqn%2Fsub%2FMTRKUzRPLDE3OTczMzIwMDUn01yqVBQQW",
+    "https://doroguuuuu.ru/exec?url=http%3A%2F%2F144.31.5.17%3A5051%2Fecnnqn%2Fsub%2FbThqNVByLDE3OTc0MDkyMTYcxs4lPPawZ",
     "https://doroguuuuu.ru/exec?url=http%3A%2F%2F144.31.5.17%3A5051%2Fecnnqn%2Fsub%2FRThxbGxjLDE3OTcwMDg4NTUS04g-pp7T0",
     "https://doroguuuuu.ru/exec?url=http%3A%2F%2F144.31.5.17%3A5051%2Fecnnqn%2Fsub%2FSnludVQ1LDE3OTcxNTEzNzUNiziX_iSGa"
   ],
-  "nodes_collected": 13714,
+  "nodes_collected": 13600,
   "ping_filter_applied": true,
   "output": "data/preload.txt"
 }

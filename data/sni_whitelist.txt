@@ -1,6 +1,6 @@
 # community-curated SNI whitelist for RU mobile operators (TSPU).
 # Source: https://raw.githubusercontent.com/hxehex/russia-mobile-internet-whitelist/main/whitelist.txt
-# Synced: 2026-12-18 21:35:42 UTC
+# Synced: 2026-12-19 03:52:24 UTC
 # Entry count: 910
 # Total size: 15648 bytes
 #

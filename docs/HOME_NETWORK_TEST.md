@@ -26,7 +26,7 @@
 Остановить текущую проверку корректно (без удаления результатов):
 
 ```powershell
-New-Item -ItemType File 'C:\Users\peppo\Desktop\sub_generator\data\home-background.stop' -Force
+New-Item -ItemType File 'D:\Projects\sub_generator\data\home-background.stop' -Force
 ```
 
 Чтобы приостановить расписание: отключить задачу TETTA-Subscriptions-Home в Планировщике заданий. Облако, Caddy и Fail2ban продолжают работать. После выключения/перезагрузки запуск ожидает входа peppo в Windows. Папки work/cloud-native и файлы run-home-background.ps1 текущей установки не перемещать: они используются автозапуском.

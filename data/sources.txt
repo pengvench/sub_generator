@@ -166,6 +166,13 @@ https://tuftytech.github.io/ShellShift/sub_all.txt
 
 # === MIXED ===
 # Additional public subscriptions
+# Bunker Auto Engine (ANT1VEN0M): verified public feeds. GitHub Actions fetches
+# the canonical raw URLs; ghfast.top is only a client mirror and was not resolvable
+# from the home network during migration (22.12.2026).
+https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/gold_b64.txt
+https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/youtube_b64.txt
+https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/verified_keys_b64.txt
+https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/fast_b64.txt
 https://mirror.gidroksi.fun/msub/ModulVPN
 https://raw.githubusercontent.com/splatedk-web/vless-splate-configs-country/refs/heads/main/subscriptions/whitelist.txt
 https://raw.githubusercontent.com/splatedk-web/vless-splate-configs-country/refs/heads/main/subscriptions/vless.txt

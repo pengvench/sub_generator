@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import threading
 import time
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLISH = Path(r'N:\tetta prod\Подписки VPN')
 STATUS = ROOT / 'data/home-background-status.json'
 STOP_FILE = ROOT / 'data/home-background.stop'
+HISTORY_KEEP_RUNS = 6
+HISTORY_KEEP_LOGS = 40
 
 
 def now():
@@ -50,6 +53,49 @@ def save_status(state):
     # Public status intentionally excludes local IP, paths, tokens and node details.
     public = {key: state[key] for key in ('running', 'phase', 'last_attempt', 'last_finished', 'families', 'processed', 'total', 'profile', 'workers', 'media_workers') if key in state}
     atomic_write(PUBLISH / 'status.json', json.dumps(public, ensure_ascii=False, indent=2).encode('utf-8'))
+
+
+def prune_generated_history(data_root, *, current_run=None, keep_runs=HISTORY_KEEP_RUNS,
+                            keep_logs=HISTORY_KEEP_LOGS):
+    """Keep recent local diagnostics and remove older generated copies.
+
+    Reports contain node credentials and are useful only for recent checks. The
+    current run is always retained, even if its timestamp is older than another
+    directory. Unexpected files and links are never followed or removed.
+    """
+    data_root = Path(data_root)
+    removed_dirs = removed_logs = removed_bytes = 0
+    runs = data_root / 'home_runs'
+    if runs.is_dir():
+        entries = [path for path in runs.iterdir()
+                   if path.is_dir() and not path.is_symlink()]
+        current = Path(current_run).resolve() if current_run is not None else None
+        if current is not None and not any(path.resolve() == current for path in entries):
+            current = None
+        ordered = sorted((path for path in entries if path.resolve() != current),
+                         key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+        keep_other = max(0, int(keep_runs) - (1 if current is not None else 0))
+        for path in ordered[keep_other:]:
+            try:
+                size = sum(item.stat().st_size for item in path.rglob('*') if item.is_file())
+                shutil.rmtree(path)
+            except OSError:
+                continue
+            removed_dirs += 1
+            removed_bytes += size
+    logs = data_root / 'home_background_logs'
+    if logs.is_dir():
+        files = [path for path in logs.iterdir() if path.is_file() and not path.is_symlink()]
+        ordered = sorted(files, key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+        for path in ordered[max(0, int(keep_logs)):]:
+            try:
+                size = path.stat().st_size
+                path.unlink()
+            except OSError:
+                continue
+            removed_logs += 1
+            removed_bytes += size
+    return {'runs': removed_dirs, 'logs': removed_logs, 'bytes': removed_bytes}
 
 
 def validate_and_encode(text):
@@ -143,6 +189,13 @@ def main():
         return 1
     finally:
         quit_monitor.set()
+        try:
+            cleaned = prune_generated_history(ROOT / 'data', current_run=locals().get('directory'))
+            if cleaned['runs'] or cleaned['logs']:
+                print(f"History pruned: {cleaned['runs']} runs, {cleaned['logs']} logs, {cleaned['bytes']} bytes", flush=True)
+        except Exception as exc:
+            # Retention must never turn a completed availability run into a failure.
+            print(f'History prune skipped: {type(exc).__name__}', flush=True)
 
 
 if __name__ == '__main__':

@@ -76,7 +76,7 @@ def fetch(url, port, curl='curl.exe', timeout=12):
                '--max-time', str(timeout), '--max-filesize', '4000000', '--compressed',
                '--header', 'Accept-Language: en-US,en;q=0.9',
                '--dump-header', str(headers), '--output', str(body),
-               '--write-out', '%{http_code}\n%{url_effective}\n%{content_type}', url]
+               '--write-out', '%{http_code}\n%{url_effective}\n%{content_type}\n%{time_starttransfer}', url]
         try:
             r = subprocess.run(cmd, capture_output=True, timeout=timeout+3,
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -87,6 +87,10 @@ def fetch(url, port, curl='curl.exe', timeout=12):
         code = int(meta[0]) if meta and meta[0].isdigit() else 0
         final = meta[1] if len(meta) > 1 else url
         ctype = meta[2] if len(meta) > 2 else ''
+        try:
+            ttfb_ms = round(float(meta[3]) * 1000, 1) if len(meta) > 3 else None
+        except ValueError:
+            ttfb_ms = None
         chain = []
         current = url
         if headers.exists():
@@ -96,7 +100,8 @@ def fetch(url, port, curl='curl.exe', timeout=12):
                     chain.append(current)
         raw = body.read_bytes()[:4000000].decode('utf-8', 'replace') if body.exists() else ''
         return {'code': code, 'url': final, 'content_type': ctype, 'body': raw,
-                'redirects': chain, 'error': f'curl exit {r.returncode}' if r.returncode else ''}
+                'redirects': chain, 'ttfb_ms': ttfb_ms,
+                'error': f'curl exit {r.returncode}' if r.returncode else ''}
 
 def classify(name, response):
     code, url = response['code'], response['url']

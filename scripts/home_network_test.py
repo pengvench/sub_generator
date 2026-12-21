@@ -79,6 +79,7 @@ def telegram_media_probe(port, timeout):
 def exit_geo_export(working, membership, report, log):
     """Name passed nodes by measured egress IPs, never their relay/CDN endpoint."""
     import refresh_subs as rs
+    from node_quality import score_home_node
     from subgen.geo import country_flag, set_node_name
     parsed = [(url, engine.parse_node_link(url)) for url in working]
     if any(node is None for _, node in parsed):
@@ -111,7 +112,7 @@ def exit_geo_export(working, membership, report, log):
                 raise InterruptedError('Stopped')
             geo[tasks[future]] = future.result()
     rs._geo_cache_flush(cache_path, loaded, log)
-    emitted = []
+    ranked = []
     mapped = {}
     corrected = unknown = 0
     for original, node in parsed:
@@ -133,13 +134,25 @@ def exit_geo_export(working, membership, report, log):
         set_node_name(node, name)
         families = {'bs'} if code == 'RU' else set(membership.get(original, {'bs'}))
         mapped.setdefault(node.raw_url, set()).update(families)
-        emitted.append(node.raw_url)
+        quality = score_home_node(row) if row is not None else {}
+        if row is not None:
+            row.update(quality)
+        ranked.append((node.raw_url, quality))
         if row is not None:
             row.update(exported=True, country=code, name=node.name,
                        country_source='measured_exit_ip_geo', exit_ips=sorted(addresses), pools=sorted(families))
             row.pop('export_reason', None)
+    # Keep membership unchanged; publish the most complete/fastest nodes first.
+    # This is the transparent diagnostic score adapted from BunkerParser.
+    ranked.sort(key=lambda item: (-(item[1].get('quality_score') or 0),
+                                 item[1].get('median_latency_ms') if item[1].get('median_latency_ms') is not None else float('inf'),
+                                 item[0]))
+    emitted = list(dict.fromkeys(url for url, _quality in ranked))
     log(f'Гео выхода: {len(emitted)} узлов; переименовано: {corrected}; неизвестная/меняющаяся страна: {unknown}.')
-    return list(dict.fromkeys(emitted)), mapped
+    if emitted and ranked[0][1]:
+        log(f'Качество: максимум {ranked[0][1]["quality_score"]}/100; '
+            f'медиана TTFB {ranked[0][1]["median_latency_ms"]} мс; порядок подписки — по качеству.')
+    return emitted, mapped
 
 
 def telegram_api_probe(port, timeout):

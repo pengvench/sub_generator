@@ -75,6 +75,8 @@ data/home-test.lock
 bin/home-curl.exe
 
 data/home_background_logs/
+data/node_quality_history.json
+/data/service_runs/
 data/home-background-status.json
 data/home-background.stop
 data/home-geo-cache.json

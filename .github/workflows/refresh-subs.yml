@@ -30,13 +30,7 @@
 # работают без моих ограничений — до платформенного предела GHA
 # (360 мин/job, значение GitHub по умолчанию, не моё).
 #
-# GITVERSE — ОТДЕЛЬНЫЙ репозиторий sub_generator_alive (второй архив):
-# там работает ТОЛЬКО alive-test из РФ-датацентра (РФ-vantage), пулы он
-# берёт по публичному raw ЭТОГО репо (data/pool_bs.txt /
-# data/pool_chs.txt коммитятся ниже в main). Никакого mirror-push и
-# GITVERSE_TOKEN здесь НЕТ и не нужно. Подробности: docs/GHA_REFRESH.md,
-# раздел «GitVerse: отдельный репо alive-test».
-#
+# GitVerse receives the home-checked lists independently.
 # Guard `if: github.server_url == 'https://github.com'` в каждом job —
 # ЧИСТАЯ страховка: на GitHub условие ВСЕГДА истинно (job'ы никогда не
 # скипаются). Но если этот main случайно запушить в зеркало на GitVerse —
@@ -165,8 +159,7 @@ jobs:
             --channel happvpn \
             --output data/tg_subs.txt \
             --timeout 20.0
-          echo "=== data/tg_subs.txt ==="
-          cat data/tg_subs.txt 2>/dev/null || echo "(not generated — see logs above)"
+          wc -l data/tg_subs.txt || true
 
       - name: Collect ModulVPN and Warpbs
         run: python scripts/fetch_extra_tg_sources.py data/tg_subs.txt "$RUNNER_TEMP/tg-sources.txt"
@@ -188,8 +181,6 @@ jobs:
         # equality: null->0, false->0). Старая запись `inputs.with_ping
         # != false && ...` из-за этого отключала пинг на каждом
         # автозапуске. Новый флаг = «не dispatch ИЛИ не выключали явно».
-        env:
-          SUBGEN_DEBUG: "1"
         run: |
           ulimit -n 4096 2>/dev/null || true
           python scripts/refresh_subs.py \
@@ -219,8 +210,6 @@ jobs:
         # Прелоад-файлы для geo/alive/publish (артефакт = замена общего
         # диска между job'ами). Вход geo-job: пулы + geo_cache.json (seed)
         # + ping_host_ips.json (IP с пинга, без повторного DNS).
-        # Пулы в main коммитит publish; сырые пулы по raw-ссылкам отсюда
-        # же забирает GitVerse-репо sub_generator_alive.
         uses: actions/upload-artifact@v4
         with:
           name: stage-pool
@@ -276,8 +265,7 @@ jobs:
             --ru-from data/preload_chs.txt \
             --ru-to data/preload_bs.txt \
             ${{ !inputs.drop_geo_fallback && '--keep-unknown' || '' }}
-          echo "=== preload_bs.txt (first 3) ==="
-          head -n 3 data/preload_bs.txt 2>/dev/null || true
+          wc -l data/preload_bs.txt data/preload_chs.txt
 
       - name: Upload stage-geo artifact
         if: always()
@@ -288,6 +276,7 @@ jobs:
             data/preload.txt
             data/preload_bs.txt
             data/preload_chs.txt
+            data/source_map.json
             data/geo_cache.json
           retention-days: 3
           if-no-files-found: warn
@@ -508,8 +497,7 @@ jobs:
               echo "[gha] $family: нет завершённой проверки, подписка остаётся прежней"
               return
             fi
-            cp "$checked" "data/$filename"
-            cp "$checked" "data/preload_${family}.txt"
+              cp "$checked" "data/preload_${family}.txt"
             cp "alive-results/${family}/$report" "data/$report"
             base64 -w 0 "$checked" > "$subscription"
           }
@@ -517,64 +505,14 @@ jobs:
           publish_checked bs subs.txt alive_test_report.json
           publish_checked chs subs_chs.txt alive_test_chs_report.json
 
-      - name: Show stats
-        if: always()
+      - name: Show counts
         run: |
-          echo "=== preload.txt (first 5 nodes, plain text URLs) ==="
-          head -n 5 data/preload.txt 2>/dev/null || true
-          echo
-          echo "=== subs.txt (base64 subscription — import into v2rayN/Happ/Karing) ==="
-          if [ -f subs.txt ]; then
-            echo "subs.txt size: $(wc -c < subs.txt) bytes"
-            echo "configs in subs.txt: $(base64 -d subs.txt 2>/dev/null | wc -l)"
-          else
-            echo "subs.txt NOT generated"
-          fi
-          echo
-          echo "=== preload_report.json ==="
-          cat data/preload_report.json 2>/dev/null || true
-
-      - name: Cleanup + untrack big reports + force-add
-        # 1) Устаревшие артефакты прошлых версий.
-        # 2) git rm --cached: отчёты alive-test больше НЕ трекаются в git
-        #    (инцидент 100 МБ-лимита; теперь они только в artifacts).
-        # 3) force-add нужен, потому что .gitignore содержит data/*.
-        run: |
-          rm -f data/preload_speed.txt data/preload_working.txt \
-                data/preload_report_full.json data/speedtest_report.json \
-                data/cidr_whitelist.txt \
-                subs_all.txt 2>/dev/null || true
-          echo "[gha] cleaned up old artifacts"
-          # Untrack отчётов (идемпотентно: на второй запуск файлы уже не в index).
-          for f in data/alive_test_report.json data/alive_test_chs_report.json; do
-            if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
-              git rm --cached "$f"
-              echo "[gha] untracked $f (теперь живёт только в artifacts)"
-            fi
-          done
-          # Гарантируем существование subs_chs.txt (если split failed).
-          if [ ! -f subs_chs.txt ]; then
-            > subs_chs.txt
-          fi
-          # Force-add data/ файлов (полный список коммитимых файлов —
-          # в шаге Publish ниже). Отчёты alive-test СОЗНАТЕЛЬНО не
-          # добавляем: только artifacts (v13: и явно в .gitignore).
-          for f in data/tg_subs.txt data/preload_bs.txt data/preload_chs.txt \
-                   data/pool_bs.txt data/pool_chs.txt data/geo_cache.json \
-                   data/preload.txt data/preload_report.json \
-                   data/source_map.json \
-                   data/sni_whitelist.txt \
-                   data/sni_whitelist_custom.txt data/known_good.txt \
-                   data/sources.txt; do
-            if [ -f "$f" ]; then
-              git add -f "$f" 2>/dev/null || true
-            fi
-          done
-          echo "[gha] force-added data/ files (bypass .gitignore data/* rule)"
+          wc -l data/preload_bs.txt data/preload_chs.txt
+          wc -c subs.txt subs_chs.txt
 
       - name: Upload logs as artifacts
         # Отчёты alive-test (компактные — тела проб не хранятся) и итоговые
-        # списки. 90 дней, не в git.
+        # списки. 90 дней, вне git.
         uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -611,11 +549,7 @@ jobs:
           # Коммитим ТОЛЬКО файлы пайплайна, НЕ data/ целиком: сплошной add
           # затаскивал alive-отчёты обратно с диска сразу после untrack-ритуала
           # (инцидент 148+931 МБ истории). Отчёты живут в artifacts.
-          FILES="data/tg_subs.txt data/preload.txt data/preload_bs.txt data/preload_chs.txt \
-          data/preload_bs_alive.txt data/preload_chs_alive.txt \
-          data/pool_bs.txt data/pool_chs.txt data/preload_report.json \
-          data/ping_host_ips.json data/source_map.json data/sni_whitelist.txt \
-          data/geo_cache.json subs.txt subs_chs.txt"
+          FILES="data/preload_bs.txt data/preload_chs.txt data/sni_whitelist.txt data/geo_cache.json subs.txt subs_chs.txt"
           for f in $FILES; do
             if [ -f "$f" ] || git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
               git add -f -- "$f"
@@ -630,7 +564,7 @@ jobs:
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
             # main не уезжал — обычный путь.
             if [ -s /tmp/publish_changed.z ]; then
-              git commit -m "auto: refresh subs (preload + subs + report)" \
+              git commit -m "auto: refresh subs (checked lists)" \
                 --author="pengvench <47566889+pengvench@users.noreply.github.com>"
               echo "[publish] commit: $(git rev-parse --short HEAD)"
             else
@@ -652,7 +586,7 @@ jobs:
             if git diff --cached --quiet; then
               echo "[publish] изменения уже в main — нечего коммитить"
             else
-              git commit -m "auto: refresh subs (preload + subs + report)" \
+              git commit -m "auto: refresh subs (checked lists)" \
                 --author="pengvench <47566889+pengvench@users.noreply.github.com>"
               echo "[publish] commit: $(git rev-parse --short HEAD)"
             fi

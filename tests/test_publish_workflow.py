@@ -32,7 +32,7 @@ class PublishWorkflowTests(unittest.TestCase):
             git(seed,'config','user.email','test@example.invalid')
             git(seed,'config','commit.gpgsign','false')
             (seed/'data').mkdir()
-            (seed/'data/preload.txt').write_text('old data\n')
+            (seed/'data/preload_bs.txt').write_text('old data\n')
             (seed/'data/sources.txt').write_text('old sources\n')
             (seed/'code.txt').write_text('old code\n')
             git(seed,'add','.')
@@ -40,7 +40,9 @@ class PublishWorkflowTests(unittest.TestCase):
             git(seed,'push','origin','main')
             git(base,'clone',str(remote),str(runner))
             git(runner,'config','commit.gpgsign','false')
-            (runner/'data/preload.txt').write_text('fresh checked data\n')
+            (runner/'data/preload_bs.txt').write_text('fresh checked data\n')
+            (runner/'data/preload.txt').write_text('temporary pool')
+            (runner/'data/source_map.json').write_text('{}')
             if advanced:
                 (seed/'data/sources.txt').write_text('new sources and mirrors\n')
                 (seed/'code.txt').write_text('new code\n')
@@ -51,7 +53,9 @@ class PublishWorkflowTests(unittest.TestCase):
             script=script.replace('/tmp/publish_changed.z','"'+changed+'"')
             process=subprocess.run([str(BASH),'-c',script],cwd=runner,capture_output=True,text=True)
             self.assertEqual(process.returncode,0,process.stdout+'\n'+process.stderr)
-            self.assertEqual(git(base,'--git-dir',str(remote),'show','main:data/preload.txt'),'fresh checked data')
+            for name in ('data/preload.txt','data/source_map.json'):
+                self.assertFalse(git(base,'--git-dir',str(remote),'ls-tree','main',name))
+            self.assertEqual(git(base,'--git-dir',str(remote),'show','main:data/preload_bs.txt'),'fresh checked data')
             self.assertEqual(git(base,'--git-dir',str(remote),'show','main:code.txt'),'new code' if advanced else 'old code')
             self.assertEqual(git(base,'--git-dir',str(remote),'show','main:data/sources.txt'),
                              'new sources and mirrors' if advanced else 'old sources')

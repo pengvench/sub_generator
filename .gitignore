@@ -1,8 +1,3 @@
-# ============================================================
-# SubGenerator — репозиторий ПК-версии (Windows)
-# В корне только соурс (generate.py) и батники на сборку.
-# ============================================================
-
 # Python cache
 __pycache__/
 *.pyc
@@ -30,80 +25,15 @@ pip-selfcheck.json
 .idea/
 
 
-!data/happ_keys/
-data/happ_keys/*
-!data/happ_keys/README.md
-
-!data/tg_subs.txt
-!data/preload.txt
-!data/preload_bs.txt
-!data/preload_chs.txt
-!data/pool_bs.txt
-!data/pool_chs.txt
-!data/preload_report.json
-# Alive-отчёты — только в CI-artifacts, НЕ в git (v13: сплошной
-# `git add data/` возвращал их с диска после untrack — 148+931 МБ истории).
-data/alive_test_report.json
-data/alive_test_chs_report.json
-!data/source_map.json
-!data/sources.txt
-!data/known_good.txt
-!data/sni_whitelist.txt
-!data/sni_whitelist_custom.txt
-!data/settings.json
-!data/geo_cache.json
-
-# Секреты happ-ключей — никогда в репо (README выше — единственное исключение).
-*.pem
-*.key
-pkcs1_keys.json
-data/happ_keys/pkcs1_keys.json
-
-# Build artifacts (ПК)
-build/
-dist/
-target/
-*.egg-info/
-
-# Binaries: ядра ПК скачиваются/обновляются отдельно (см. bin/CORE_VERSIONS.txt)
-# bin/ в репозитории хранится (готовые ядра), раскомментируйте чтобы исключить:
-# bin/*.exe
-
-# Home-network results contain subscription credentials; local only
-data/home_runs/
-data/home-test.lock
-bin/home-curl.exe
-
-data/home_background_logs/
-data/node_quality_history.json
-/data/service_runs/
-data/home-background-status.json
-data/home-background.stop
-data/home-geo-cache.json
-
-data/gitverse-publisher.git/
-data/gitverse-publish-queue/
-data/gitverse-publish-state.json
-data/gitverse-publish.lock
-data/gitverse_publish_logs/
-
-# Local subscriptions and home-check files
-/data/home-extra-sources.txt
-/data/home-exit-geo-cache.json
-/data/saved_subs/*
-!/data/saved_subs/README.txt
-/scripts/home_network_test.py.before-extra-sources
-
-# Local GitHub publisher
-/data/github-publisher.git/
-/data/github-publish-queue/
-/data/github-publish-state.json
-/data/github-publish.lock
-/data/github_publish_logs/
-
-/data/elevenlabs_runs/
-**/elevenlabs_working.txt
-**/elevenlabs_subscription.txt
-**/elevenlabs_report.*
-**/elevenlabs_blocked.txt
-**/elevenlabs_unknown.txt
+# Runner outputs and local-only data
+/data/*
+!/data/sources.txt
+!/data/known_good.txt
+!/data/sni_whitelist*.txt
+!/data/geo_cache.json
+!/data/preload_bs.txt
+!/data/preload_chs.txt
+/bin/
+/service_reports/
+/alive-result/
+/alive-results/
